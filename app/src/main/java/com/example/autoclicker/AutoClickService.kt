@@ -21,7 +21,6 @@ import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
-import kotlin.math.abs
 
 class AutoClickService : AccessibilityService() {
 
@@ -32,28 +31,17 @@ class AutoClickService : AccessibilityService() {
 
     private lateinit var windowManager: WindowManager
 
-    // Окно 1: Перетаскиваемая панель управления (Вкл/Выкл + Настройки)
     private var controlPanel: LinearLayout? = null
     private var controlParams: WindowManager.LayoutParams? = null
     private var playPauseBtn: Button? = null
     private var settingsContainer: LinearLayout? = null
 
-    // Окно 2: Отдельный перетаскиваемый шарик-прицел
     private var targetBall: View? = null
     private var ballParams: WindowManager.LayoutParams? = null
 
     private var isClicking = false
     private var isSettingsOpen = false
     private val handler = Handler(Looper.getMainLooper())
-
-    private val clickRunnable = object : Runnable {
-        override fun run() {
-            if (!isClicking) return
-            performClickAtBall()
-            val delayMs = (1000L / targetCps).coerceAtLeast(1L)
-            handler.postDelayed(this, delayMs)
-        }
-    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -101,6 +89,7 @@ class AutoClickService : AccessibilityService() {
         var touchY = 0f
 
         targetBall?.setOnTouchListener { _, event ->
+            if (isClicking) return@setOnTouchListener false
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     initX = ballParams!!.x
@@ -148,7 +137,6 @@ class AutoClickService : AccessibilityService() {
             setPadding(16, 16, 16, 16)
         }
 
-        // Верхняя полоска: ручка перетаскивания + кнопка Вкл/Выкл + кнопка Настроек
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -189,7 +177,6 @@ class AutoClickService : AccessibilityService() {
         topBar.addView(playPauseBtn)
         topBar.addView(settingsBtn)
 
-        // Выпадающий блок настроек CPS
         settingsContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
@@ -203,7 +190,7 @@ class AutoClickService : AccessibilityService() {
         }
 
         val cpsSeekBar = SeekBar(this).apply {
-            max = 9990 // 10..10000
+            max = 9990
             progress = targetCps - 10
             setPadding(0, 16, 0, 16)
         }
@@ -244,14 +231,12 @@ class AutoClickService : AccessibilityService() {
                 cpsEdit.setText(parsed.toString())
                 cpsSeekBar.progress = parsed - 10
                 cpsTitle.text = "Скорость CPS: $parsed"
-                // Возвращаем запрет фокуса, чтобы клавиатура закрылась и не мешала игре
                 controlParams!!.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 windowManager.updateViewLayout(controlPanel, controlParams)
                 Toast.makeText(this@AutoClickService, "CPS: $parsed", Toast.LENGTH_SHORT).show()
             }
         }
 
-        // Разрешаем ввод текста с клавиатуры при нажатии на поле CPS
         cpsEdit.setOnTouchListener { _, _ ->
             controlParams!!.flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
             windowManager.updateViewLayout(controlPanel, controlParams)
@@ -266,7 +251,6 @@ class AutoClickService : AccessibilityService() {
         controlPanel?.addView(topBar)
         controlPanel?.addView(settingsContainer)
 
-        // Перетаскивание всей панели за значок ⋮⋮ или фон
         var initX = 0
         var initY = 0
         var touchX = 0f
@@ -310,31 +294,66 @@ class AutoClickService : AccessibilityService() {
         isClicking = true
         playPauseBtn?.text = "⏸"
         playPauseBtn?.setBackgroundColor(Color.rgb(239, 68, 68))
-        handler.post(clickRunnable)
+
+        ballParams?.let {
+            it.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            windowManager.updateViewLayout(targetBall, it)
+        }
+
+        dispatchNextClick()
     }
 
     private fun stopClicking() {
         isClicking = false
         playPauseBtn?.text = "▶"
         playPauseBtn?.setBackgroundColor(Color.rgb(34, 197, 94))
-        handler.removeCallbacks(clickRunnable)
+        handler.removeCallbacksAndMessages(null)
+
+        ballParams?.let {
+            it.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            windowManager.updateViewLayout(targetBall, it)
+        }
     }
 
-    private fun performClickAtBall() {
+    private fun dispatchNextClick() {
+        if (!isClicking) return
         val ball = targetBall ?: return
+
         val location = IntArray(2)
         ball.getLocationOnScreen(location)
-        val centerX = location[0] + ball.width / 2f
-        val centerY = location[1] + ball.height / 2f
+        val centerX = (location[0] + ball.width / 2f).coerceAtLeast(1f)
+        val centerY = (location[1] + ball.height / 2f).coerceAtLeast(1f)
+
+        val pressDuration = if (targetCps >= 100) 5L else 12L
+        val intervalMs = (1000L / targetCps).coerceAtLeast(1L)
 
         val path = Path().apply {
             moveTo(centerX, centerY)
+            lineTo(centerX + 0.5f, centerY + 0.5f)
         }
+
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 1))
+            .addStroke(GestureDescription.StrokeDescription(path, 0, pressDuration))
             .build()
 
-        dispatchGesture(gesture, null, null)
+        val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                if (isClicking) {
+                    handler.postDelayed({ dispatchNextClick() }, intervalMs)
+                }
+            }
+
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                if (isClicking) {
+                    handler.postDelayed({ dispatchNextClick() }, 10L)
+                }
+            }
+        }, null)
+
+        if (!accepted) {
+            Toast.makeText(this, "Система отклонила жест! Перевключите Спец. возможности", Toast.LENGTH_LONG).show()
+            stopClicking()
+        }
     }
 
     private fun removeAllOverlays() {
