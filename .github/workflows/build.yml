@@ -17,6 +17,12 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
+      - name: Fix XML namespaces
+        run: |
+          sed -i 's|http://android.com|http://android.com|g' app/src/main/AndroidManifest.xml
+          sed -i 's|xmlns:tools="http://android.com"|xmlns:tools="http://android.com"|g' app/src/main/AndroidManifest.xml
+          sed -i 's|http://android.com|http://android.com|g' app/src/main/res/xml/accessibility_service_config.xml
+
       - name: Generate Gradle Wrapper
         run: gradle wrapper --gradle-version 8.5
 
