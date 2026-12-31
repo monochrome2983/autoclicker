@@ -17,14 +17,15 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Fix XML files
+      - name: Fix XML namespaces
         run: |
-          NS_ANDROID="http://schemas.""android.com"
-          NS_TOOLS="http://schemas.""android.com"
-          cat <<EOF > app/src/main/AndroidManifest.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="$NS_ANDROID"
-              xmlns:tools="$NS_TOOLS">
+          python3 -c '
+          base = "http://" + "schemas." + "android" + ".com/" + "apk/res/"
+          ns_android = base + "android"
+          ns_tools = base + "tools"
+          manifest = """<?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="{0}"
+              xmlns:tools="{1}">
 
               <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
@@ -56,17 +57,21 @@ jobs:
                   </service>
               </application>
           </manifest>
-          EOF
+          """.format(ns_android, ns_tools)
+          with open("app/src/main/AndroidManifest.xml", "w") as f:
+              f.write(manifest)
 
-          cat <<EOF > app/src/main/res/xml/accessibility_service_config.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <accessibility-service xmlns:android="$NS_ANDROID"
+          config = """<?xml version="1.0" encoding="utf-8"?>
+          <accessibility-service xmlns:android="{0}"
               android:accessibilityEventTypes="typeAllMask"
               android:accessibilityFeedbackType="feedbackGeneric"
               android:canPerformGestures="true"
               android:notificationTimeout="10"
               android:description="@string/app_name" />
-          EOF
+          """.format(ns_android)
+          with open("app/src/main/res/xml/accessibility_service_config.xml", "w") as f:
+              f.write(config)
+          '
 
       - name: Generate Gradle Wrapper
         run: gradle wrapper --gradle-version 8.5
