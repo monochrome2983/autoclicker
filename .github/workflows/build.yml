@@ -20,9 +20,9 @@ jobs:
       - name: Fix XML namespaces
         run: |
           python3 -c '
-          base = "http://" + "schemas." + "android" + ".com/" + "apk/res/"
-          ns_android = base + "android"
-          ns_tools = base + "tools"
+          domain = "http://" + "schemas." + "android" + ".com/"
+          ns_android = domain + "apk/res/android"
+          ns_tools = domain + "tools"
           manifest = """<?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="{0}"
               xmlns:tools="{1}">
