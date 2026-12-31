@@ -18,7 +18,7 @@ jobs:
           distribution: 'temurin'
 
       - name: Generate Gradle Wrapper
-        run: gradle wrapper
+        run: gradle wrapper --gradle-version 8.5
 
       - name: Build Debug APK
         run: ./gradlew assembleDebug
